@@ -45,11 +45,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const hashed = await bcrypt.hash(password, 10)
-    let sekolahId: string | null = null
     let wilayahId: string | null = null
 
     if (role === 'SEKOLAH') {
-      if (!body.namaSekolah?.trim())  return apiError('Nama sekolah wajib diisi')
+      if (!body.namaSekolah?.trim()) return apiError('Nama sekolah wajib diisi')
       if (!['SMA', 'SMK', 'SLB'].includes(body.jenisSekolah)) {
         return apiError('Jenis sekolah tidak valid')
       }
@@ -57,20 +56,8 @@ export async function POST(req: NextRequest) {
 
       const wilayah = await prisma.wilayah.findUnique({ where: { id: body.wilayahId } })
       if (!wilayah) return apiError('Wilayah tidak ditemukan')
-
-      const sekolahBaru = await prisma.sekolah.create({
-        data: {
-          nama:         body.namaSekolah.trim(),
-          jenisSekolah: body.jenisSekolah,
-          wilayahId:    body.wilayahId,
-          statusData:   'DRAFT',
-        },
-      })
-      sekolahId = sekolahBaru.id
     }
 
-    // Akun WILAYAH: hanya perlu dikaitkan ke satu wilayah (kabupaten/kota)
-    // untuk akses monitoring read-only — tidak membuat data Sekolah baru.
     if (role === 'WILAYAH') {
       if (!body.wilayahId) return apiError('Wilayah wajib dipilih untuk akun Wilayah')
       const wilayah = await prisma.wilayah.findUnique({ where: { id: body.wilayahId } })
@@ -78,28 +65,45 @@ export async function POST(req: NextRequest) {
       wilayahId = body.wilayahId
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await (prisma.user as any).create({
-      data: {
-        nip:       nip.trim(),
-        password:  hashed,
-        nama:      nama.trim(),
-        role,
-        email:     email?.trim() ? email.trim().toLowerCase() : null,
-        isAktif:   true,
-        sekolahId,
-        wilayahId,
-      },
-      select: {
-        id:        true,
-        nama:      true,
-        email:     true,
-        nip:       true,
-        role:      true,
-        isAktif:   true,
-        sekolahId: true,
-        wilayahId: true,
-      },
+    // Transaksi atomik: jika pembuatan User gagal (mis. NIP/email duplikat),
+    // data Sekolah baru otomatis di-rollback sehingga tidak ada data menggantung.
+    const data = await prisma.$transaction(async (tx) => {
+      let sekolahId: string | null = null
+
+      if (role === 'SEKOLAH') {
+        const sekolahBaru = await tx.sekolah.create({
+          data: {
+            nama:         body.namaSekolah.trim(),
+            jenisSekolah: body.jenisSekolah,
+            wilayahId:    body.wilayahId,
+            statusData:   'DRAFT',
+          },
+        })
+        sekolahId = sekolahBaru.id
+      }
+
+      return tx.user.create({
+        data: {
+          nip:       nip.trim(),
+          password:  hashed,
+          nama:      nama.trim(),
+          role,
+          email:     email?.trim() ? email.trim().toLowerCase() : null,
+          isAktif:   true,
+          sekolahId,
+          wilayahId,
+        },
+        select: {
+          id:        true,
+          nama:      true,
+          email:     true,
+          nip:       true,
+          role:      true,
+          isAktif:   true,
+          sekolahId: true,
+          wilayahId: true,
+        },
+      })
     })
 
     await logActivity(session.id, session.nama, `Menambahkan pengguna baru: ${nama.trim()}`)

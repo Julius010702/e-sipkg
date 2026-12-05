@@ -7,7 +7,7 @@ import { logActivity } from '@/lib/activity-log'
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req)
-  if (!session || !session.sekolahId) return apiError('Unauthorized', 401)
+  if (!session || session.role !== 'SEKOLAH' || !session.sekolahId) return apiError('Unauthorized', 401)
 
   const sekolah = await prisma.sekolah.findUnique({
     where: { id: session.sekolahId },

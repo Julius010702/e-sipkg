@@ -8,7 +8,7 @@ import { apiResponse, apiError } from '@/lib/utils'
 // ── GET /api/guru-jabatan ────────────────────────────────────
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest(req)
-  if (!session || !session.sekolahId) return apiError('Unauthorized', 401)
+  if (!session || session.role !== 'SEKOLAH' || !session.sekolahId) return apiError('Unauthorized', 401)
 
   const { searchParams } = new URL(req.url)
   const periodeId = searchParams.get('periodeId')
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
 // ── POST /api/guru-jabatan ───────────────────────────────────
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req)
-  if (!session || !session.sekolahId) return apiError('Unauthorized', 401)
+  if (!session || session.role !== 'SEKOLAH' || !session.sekolahId) return apiError('Unauthorized', 401)
 
   const body = await req.json()
   const parsed = guruJabatanSchema.safeParse(body)
@@ -41,7 +41,14 @@ export async function POST(req: NextRequest) {
   })
   if (!sekolah) return apiError('Sekolah tidak ditemukan', 404)
 
-  const periodeId = (body.periodeId as string) || null
+  let periodeId = (body.periodeId as string) || null
+  if (!periodeId) {
+    const periodeAktif = await prisma.periodeLaporan.findFirst({
+      where: { isAktif: true },
+      select: { id: true },
+    })
+    periodeId = periodeAktif?.id ?? null
+  }
   const duplikat = await prisma.guruJabatan.findFirst({
     where: {
       sekolahId:      session.sekolahId,

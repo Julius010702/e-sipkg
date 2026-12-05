@@ -6,9 +6,6 @@ import { ROLE_COOKIE, ALL_SESSION_COOKIES } from '@/lib/session-cookie'
 export async function POST(req: NextRequest) {
   const cookieStore = cookies()
 
-  // Client mengirim peran akun yang sedang logout, supaya HANYA cookie
-  // peran itu yang dihapus — sesi peran lain di browser yang sama tetap
-  // aktif (tidak ikut ter-logout).
   let role: string | undefined
   try {
     const body = await req.json()
@@ -17,12 +14,20 @@ export async function POST(req: NextRequest) {
     role = undefined
   }
 
+  const clearCookie = (name: string) => {
+    cookieStore.set(name, '', {
+      httpOnly: true,
+      secure:   process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge:   0,
+      path:     '/',
+    })
+  }
+
   if (role && role in ROLE_COOKIE) {
-    cookieStore.delete(ROLE_COOKIE[role as keyof typeof ROLE_COOKIE])
+    clearCookie(ROLE_COOKIE[role as keyof typeof ROLE_COOKIE])
   } else {
-    // Fallback kalau role tidak dikirim (mis. pemanggilan lama) — hapus
-    // semua cookie sesi seperti perilaku sebelumnya.
-    for (const name of ALL_SESSION_COOKIES) cookieStore.delete(name)
+    for (const name of ALL_SESSION_COOKIES) clearCookie(name)
   }
 
   return apiResponse({ message: 'Logout berhasil' })

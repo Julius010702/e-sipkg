@@ -68,8 +68,8 @@ export default async function DashboardSekolahPage() {
   const totalPNS       = sekolah.guruJabatan.reduce((s, g) => s + g.jumlahGuruPNS, 0)
   const totalPPPK      = sekolah.guruJabatan.reduce((s, g) => s + g.jumlahGuruPPPK, 0)
   const totalASN       = totalPNS + totalPPPK
-  const totalKebutuhan = sekolah.guruJabatan.reduce((s, g) => s + Math.round(g.kebutuhanGuru), 0)
-  const selisih        = totalASN - totalKebutuhan
+  const totalKebutuhan = sekolah.guruJabatan.reduce((s, g) => s + Math.ceil(g.kebutuhanGuru), 0)
+  const selisih        = totalKebutuhan - totalASN
   const pct            = totalKebutuhan > 0
     ? Math.min(100, Math.round((totalASN / totalKebutuhan) * 100))
     : 0
@@ -409,12 +409,12 @@ export default async function DashboardSekolahPage() {
                   path: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4',
                 },
                 {
-                  label: selisih < 0 ? 'Kekurangan' : selisih > 0 ? 'Kelebihan' : 'Status Pemenuhan',
+                  label: selisih > 0 ? 'Kekurangan' : selisih < 0 ? 'Kelebihan' : 'Status Pemenuhan',
                   value: selisih === 0 ? '✓' : Math.abs(selisih),
-                  sub: selisih < 0 ? 'Guru masih kurang' : selisih > 0 ? 'Guru berlebih' : 'Kebutuhan terpenuhi',
-                  bg: selisih < 0 ? '#fef2f2' : '#f0fdf4',
-                  color: selisih < 0 ? '#ef4444' : '#22c55e',
-                  path: selisih < 0
+                  sub: selisih > 0 ? 'Guru masih kurang' : selisih < 0 ? 'Guru berlebih' : 'Kebutuhan terpenuhi',
+                  bg: selisih > 0 ? '#fef2f2' : '#f0fdf4',
+                  color: selisih > 0 ? '#ef4444' : '#22c55e',
+                  path: selisih > 0
                     ? 'M13 17h8m0 0V9m0 8l-8-8-4 4-6-6'
                     : 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6',
                 },
@@ -484,8 +484,8 @@ export default async function DashboardSekolahPage() {
                       <Td>{totalPNS}</Td>
                       <Td>{totalPPPK}</Td>
                       <Td bold>{totalASN}</Td>
-                      <Td red>{selisih < 0 ? Math.abs(selisih) : '—'}</Td>
-                      <Td green>{selisih > 0 ? selisih : '—'}</Td>
+                      <Td red>{selisih > 0 ? selisih : '—'}</Td>
+                      <Td green>{selisih < 0 ? Math.abs(selisih) : '—'}</Td>
                     </tr>
                   </tbody>
                 </table>
@@ -548,8 +548,8 @@ export default async function DashboardSekolahPage() {
                       </tr>
                     ) : sekolah.guruJabatan.map((g, i) => {
                       const asn = g.jumlahGuruPNS + g.jumlahGuruPPPK
-                      const keb = Math.round(g.kebutuhanGuru)
-                      const sel = asn - keb
+                      const keb = Math.ceil(g.kebutuhanGuru)
+                      const sel = keb - asn
                       return (
                         <tr key={g.id} className="ds-tr" style={{ background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
                           <Td>{i + 1}</Td>
@@ -565,8 +565,8 @@ export default async function DashboardSekolahPage() {
                           <Td>{g.jumlahGuruPNS}</Td>
                           <Td>{g.jumlahGuruPPPK}</Td>
                           <Td bold>{asn}</Td>
-                          <Td red>{sel < 0 ? Math.abs(sel) : ''}</Td>
-                          <Td green>{sel > 0 ? sel : ''}</Td>
+                          <Td red>{sel > 0 ? sel : ''}</Td>
+                          <Td green>{sel < 0 ? Math.abs(sel) : ''}</Td>
                         </tr>
                       )
                     })}
@@ -580,10 +580,10 @@ export default async function DashboardSekolahPage() {
                         <td style={{ border: '1px solid #1d4ed8', padding: '9px 12px', textAlign: 'center', fontWeight: 700 }}>{totalPPPK}</td>
                         <td style={{ border: '1px solid #1d4ed8', padding: '9px 12px', textAlign: 'center', fontWeight: 800, fontSize: 13 }}>{totalASN}</td>
                         <td style={{ border: '1px solid #1d4ed8', padding: '9px 12px', textAlign: 'center', fontWeight: 700, color: '#fca5a5' }}>
-                          {selisih < 0 ? Math.abs(selisih) : '—'}
+                          {selisih > 0 ? selisih : '—'}
                         </td>
                         <td style={{ border: '1px solid #1d4ed8', padding: '9px 12px', textAlign: 'center', fontWeight: 700, color: '#6ee7b7' }}>
-                          {selisih > 0 ? selisih : '—'}
+                          {selisih < 0 ? Math.abs(selisih) : '—'}
                         </td>
                       </tr>
                     </tfoot>
@@ -727,7 +727,7 @@ export default async function DashboardSekolahPage() {
                   { label: 'Total Kebutuhan', value: totalKebutuhan, color: '#1d4ed8' },
                   { label: 'Guru PNS',        value: totalPNS,       color: '#6b7280' },
                   { label: 'Guru PPPK',       value: totalPPPK,      color: '#6b7280' },
-                  { label: selisih < 0 ? 'Kekurangan' : 'Kelebihan', value: Math.abs(selisih), color: selisih < 0 ? '#dc2626' : '#059669' },
+                  { label: selisih > 0 ? 'Kekurangan' : selisih < 0 ? 'Kelebihan' : 'Terpenuhi', value: Math.abs(selisih), color: selisih > 0 ? '#dc2626' : '#059669' },
                 ].map(({ label, value, color }) => (
                   <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 12, color: '#6b7280' }}>{label}</span>

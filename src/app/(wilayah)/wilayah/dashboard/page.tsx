@@ -47,12 +47,12 @@ export default async function WilayahDashboardPage() {
   }
 
   const totalKebutuhan = sekolahList.reduce(
-    (s, sek) => s + Math.round(sek.guruJabatan.reduce((sum, g) => sum + g.kebutuhanGuru, 0)), 0
+    (s, sek) => s + sek.guruJabatan.reduce((sum, g) => sum + Math.ceil(g.kebutuhanGuru), 0), 0
   )
   const totalPNS  = sekolahList.reduce((s, sek) => s + sek.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPNS, 0), 0)
   const totalPPPK = sekolahList.reduce((s, sek) => s + sek.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPPPK, 0), 0)
   const totalASN  = totalPNS + totalPPPK
-  const selisih   = totalASN - totalKebutuhan
+  const selisih   = totalKebutuhan - totalASN
 
   // Aktivitas terbaru — dibatasi hanya aktivitas milik sekolah-sekolah
   // di wilayah ini (kirim data, validasi, login sekolah), bukan aktivitas
@@ -113,8 +113,8 @@ export default async function WilayahDashboardPage() {
                 <td className="px-3 py-2.5 text-center text-gray-600">{totalPNS}</td>
                 <td className="px-3 py-2.5 text-center text-gray-600">{totalPPPK}</td>
                 <td className="px-3 py-2.5 text-center font-bold text-gray-800">{totalASN}</td>
-                <td className="px-3 py-2.5 text-center font-bold text-red-600">{selisih < 0 ? Math.abs(selisih) : '—'}</td>
-                <td className="px-3 py-2.5 text-center font-bold text-emerald-600">{selisih > 0 ? selisih : '—'}</td>
+                <td className="px-3 py-2.5 text-center font-bold text-red-600">{selisih > 0 ? selisih : '—'}</td>
+                <td className="px-3 py-2.5 text-center font-bold text-emerald-600">{selisih < 0 ? Math.abs(selisih) : '—'}</td>
               </tr>
             </tbody>
           </table>

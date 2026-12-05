@@ -11,7 +11,7 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   const session = await getSessionFromRequest(req)
-  if (!session || !session.sekolahId) return apiError('Unauthorized', 401)
+  if (!session || session.role !== 'SEKOLAH' || !session.sekolahId) return apiError('Unauthorized', 401)
 
   const existing = await prisma.guruJabatan.findUnique({
     where: { id: params.id },
@@ -79,7 +79,7 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   const session = await getSessionFromRequest(req)
-  if (!session || !session.sekolahId) return apiError('Unauthorized', 401)
+  if (!session || session.role !== 'SEKOLAH' || !session.sekolahId) return apiError('Unauthorized', 401)
 
   const existing = await prisma.guruJabatan.findUnique({
     where: { id: params.id },

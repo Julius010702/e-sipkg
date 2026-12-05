@@ -1,7 +1,17 @@
 import { NextRequest } from 'next/server'
+import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { getSessionFromRequest } from '@/lib/auth'
 import { apiResponse, apiError } from '@/lib/utils'
+
+const updatePeriodeSchema = z.object({
+  nama:         z.string().min(2).optional(),
+  tahunAjaran:  z.string().min(4).optional(),
+  semester:     z.coerce.number().int().min(1).max(2).optional(),
+  tanggalMulai: z.coerce.date().optional(),
+  tanggalAkhir: z.coerce.date().optional(),
+  isAktif:      z.boolean().optional(),
+})
 
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const session = await getSessionFromRequest(req)
@@ -9,12 +19,22 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   try {
     const body = await req.json()
-    if (body.isAktif) {
-      await prisma.periodeLaporan.updateMany({ data: { isAktif: false } })
+    const parsed = updatePeriodeSchema.safeParse(body)
+    if (!parsed.success) {
+      return apiError(parsed.error.errors[0].message)
     }
-    const data = await prisma.periodeLaporan.update({
-      where: { id: params.id },
-      data: body,
+    if (Object.keys(parsed.data).length === 0) {
+      return apiError('Tidak ada data yang diperbarui')
+    }
+
+    const data = await prisma.$transaction(async (tx) => {
+      if (parsed.data.isAktif) {
+        await tx.periodeLaporan.updateMany({ data: { isAktif: false } })
+      }
+      return tx.periodeLaporan.update({
+        where: { id: params.id },
+        data: parsed.data,
+      })
     })
     return apiResponse(data)
   } catch (e: unknown) {

@@ -246,10 +246,10 @@ function PrintableReport({
               <td className="border border-gray-300 px-2 py-1.5 text-center">{totalPPPK}</td>
               <td className="border border-gray-300 px-2 py-1.5 text-center font-semibold">{totalASN}</td>
               <td className="border border-gray-300 px-2 py-1.5 text-center font-bold text-red-600">
-                {selisih < 0 ? Math.abs(selisih) : ''}
+                {selisih > 0 ? selisih : ''}
               </td>
               <td className="border border-gray-300 px-2 py-1.5 text-center font-bold text-emerald-700">
-                {selisih > 0 ? selisih : ''}
+                {selisih < 0 ? Math.abs(selisih) : ''}
               </td>
             </tr>
             {/* Total row */}
@@ -262,10 +262,10 @@ function PrintableReport({
               <td className="border-2 border-gray-600 px-2 py-2 text-center">{totalPPPK}</td>
               <td className="border-2 border-gray-600 px-2 py-2 text-center">{totalASN}</td>
               <td className="border-2 border-gray-600 px-2 py-2 text-center text-red-300">
-                {selisih < 0 ? Math.abs(selisih) : ''}
+                {selisih > 0 ? selisih : ''}
               </td>
               <td className="border-2 border-gray-600 px-2 py-2 text-center text-emerald-300">
-                {selisih > 0 ? selisih : ''}
+                {selisih < 0 ? Math.abs(selisih) : ''}
               </td>
             </tr>
           </tbody>
@@ -296,8 +296,8 @@ function PrintableReport({
           </thead>
           <tbody>
             {groupedJabatan.map((g, i) => {
-              const keb   = Math.round(g.kebutuhanGuru)
-              const sel   = g.totalASN - keb
+              const keb   = Math.ceil(g.kebutuhanGuru)
+              const sel   = keb - g.totalASN
               return (
                 <tr key={g.namaJabatan} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
                   <td className="border border-gray-300 px-2 py-1.5 text-center">{i + 1}</td>
@@ -314,10 +314,10 @@ function PrintableReport({
                   <td className="border border-gray-300 px-2 py-1.5 text-center">{g.totalPPPK}</td>
                   <td className="border border-gray-300 px-2 py-1.5 text-center font-semibold">{g.totalASN}</td>
                   <td className="border border-gray-300 px-2 py-1.5 text-center font-bold text-red-600">
-                    {sel < 0 ? Math.abs(sel) : ''}
+                    {sel > 0 ? sel : ''}
                   </td>
                   <td className="border border-gray-300 px-2 py-1.5 text-center font-bold text-emerald-700">
-                    {sel > 0 ? sel : ''}
+                    {sel < 0 ? Math.abs(sel) : ''}
                   </td>
                 </tr>
               )
@@ -330,10 +330,10 @@ function PrintableReport({
               <td className="border-2 border-gray-600 px-2 py-2 text-center">{totalPPPK}</td>
               <td className="border-2 border-gray-600 px-2 py-2 text-center">{totalASN}</td>
               <td className="border-2 border-gray-600 px-2 py-2 text-center text-red-300">
-                {selisih < 0 ? Math.abs(selisih) : ''}
+                {selisih > 0 ? selisih : ''}
               </td>
               <td className="border-2 border-gray-600 px-2 py-2 text-center text-emerald-300">
-                {selisih > 0 ? selisih : ''}
+                {selisih < 0 ? Math.abs(selisih) : ''}
               </td>
             </tr>
           </tbody>
@@ -421,8 +421,8 @@ export default function LaporanPage() {
   const totalPNS       = data.guruJabatan.reduce((s, g) => s + g.jumlahGuruPNS, 0)
   const totalPPPK      = data.guruJabatan.reduce((s, g) => s + g.jumlahGuruPPPK, 0)
   const totalASN       = totalPNS + totalPPPK
-  const totalKebutuhan = groupedJabatan.reduce((s, g) => s + Math.round(g.kebutuhanGuru), 0)
-  const selisih        = totalASN - totalKebutuhan
+  const totalKebutuhan = groupedJabatan.reduce((s, g) => s + Math.ceil(g.kebutuhanGuru), 0)
+  const selisih        = totalKebutuhan - totalASN
   const status         = STATUS_CONFIG[data.statusData] ?? STATUS_CONFIG.DRAFT
 
   return (
@@ -593,8 +593,8 @@ export default function LaporanPage() {
                       <Td>{totalPNS}</Td>
                       <Td>{totalPPPK}</Td>
                       <Td bold>{totalASN}</Td>
-                      <Td red>{selisih < 0 ? Math.abs(selisih) : ''}</Td>
-                      <Td green>{selisih > 0 ? selisih : ''}</Td>
+                      <Td red>{selisih > 0 ? selisih : ''}</Td>
+                      <Td green>{selisih < 0 ? Math.abs(selisih) : ''}</Td>
                     </tr>
                   </tbody>
                 </table>
@@ -630,8 +630,8 @@ export default function LaporanPage() {
                   </thead>
                   <tbody>
                     {groupedJabatan.map((g, i) => {
-                      const keb          = Math.round(g.kebutuhanGuru)
-                      const selisihBaris = g.totalASN - keb
+                      const keb          = Math.ceil(g.kebutuhanGuru)
+                      const selisihBaris = keb - g.totalASN
                       const rumus        = g.isBK
                         ? `${data.jumlahSiswa} / 150 = ${keb}`
                         : `(${g.jamMengajarPerMinggu} × ${g.jumlahRombel}) / 24 = ${keb}`
@@ -667,8 +667,8 @@ export default function LaporanPage() {
                           <Td>{g.totalPNS}</Td>
                           <Td>{g.totalPPPK}</Td>
                           <Td bold>{g.totalASN}</Td>
-                          <Td red>{selisihBaris < 0 ? Math.abs(selisihBaris) : ''}</Td>
-                          <Td green>{selisihBaris > 0 ? selisihBaris : ''}</Td>
+                          <Td red>{selisihBaris > 0 ? selisihBaris : ''}</Td>
+                          <Td green>{selisihBaris < 0 ? Math.abs(selisihBaris) : ''}</Td>
                         </tr>
                       )
                     })}
@@ -680,8 +680,8 @@ export default function LaporanPage() {
                       <Td bold>{totalPNS}</Td>
                       <Td bold>{totalPPPK}</Td>
                       <Td bold>{totalASN}</Td>
-                      <Td red>{selisih < 0 ? Math.abs(selisih) : ''}</Td>
-                      <Td green>{selisih > 0 ? selisih : ''}</Td>
+                      <Td red>{selisih > 0 ? selisih : ''}</Td>
+                      <Td green>{selisih < 0 ? Math.abs(selisih) : ''}</Td>
                     </tr>
                   </tbody>
                 </table>

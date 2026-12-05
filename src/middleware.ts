@@ -1,8 +1,27 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { cookieNameForPath } from '@/lib/session-cookie'
+import { jwtVerify } from 'jose'
+import { cookieNameForPath, ROLE_COOKIE, type Role } from '@/lib/session-cookie'
 
-export function middleware(request: NextRequest) {
+const EXPECTED_ROLE_BY_COOKIE: Record<string, Role> = {
+  [ROLE_COOKIE.ADMIN]:   'ADMIN',
+  [ROLE_COOKIE.BIRO]:    'BIRO',
+  [ROLE_COOKIE.WILAYAH]: 'WILAYAH',
+  [ROLE_COOKIE.SEKOLAH]: 'SEKOLAH',
+}
+
+async function isValidRoleToken(token: string, expectedRole: Role): Promise<boolean> {
+  const secret = process.env.NEXTAUTH_SECRET
+  if (!secret) return false
+  try {
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret))
+    return payload.role === expectedRole && typeof payload.id === 'string'
+  } catch {
+    return false
+  }
+}
+
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // ── 1. Blokir path traversal (../../etc/passwd) ──────────
@@ -30,15 +49,13 @@ export function middleware(request: NextRequest) {
   }
 
   // ── 4. Validasi parameter w= di _next/image ───────────────
-  // w harus angka, bukan string URL atau path aneh
   if (pathname === '/_next/image') {
     const w = request.nextUrl.searchParams.get('w')
-    const validWidths = ['16','32','48','64','96','128','256','384','640','750','828','1080','1200','1920','2048','3840']
+    const validWidths = ['16', '32', '48', '64', '96', '128', '256', '384', '640', '750', '828', '1080', '1200', '1920', '2048', '3840']
     if (w && !validWidths.includes(w)) {
       return new NextResponse('Bad Request', { status: 400 })
     }
 
-    // url parameter hanya boleh path lokal (mulai /)
     const imgUrl = request.nextUrl.searchParams.get('url')
     if (imgUrl && (
       imgUrl.startsWith('http') ||
@@ -51,37 +68,43 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  // ── 5. Rate limit sederhana: blokir header mencurigakan ──
-  const ua = request.headers.get('user-agent') || ''
-  const suspiciousUA = ['ZAP', 'sqlmap', 'nikto', 'masscan', 'nmap', 'burp']
-  // Uncomment di production jika mau blokir scanner:
-  // if (suspiciousUA.some(s => ua.toLowerCase().includes(s.toLowerCase()))) {
-  //   return new NextResponse('Forbidden', { status: 403 })
-  // }
-
-  // ── 6. Auth guard — proteksi route dashboard ─────────────
+  // ── 5. Auth guard & validasi JWT + role untuk route halaman terproteksi ──
   const protectedPaths = ['/admin', '/biro', '/wilayah', '/dashboard', '/guru', '/laporan', '/profil']
-  const isProtected = protectedPaths.some(p => pathname.startsWith(p))
-  const isAuthPage  = pathname.startsWith('/login')
-  const isPublic    = pathname === '/' || pathname.startsWith('/_next') || pathname.startsWith('/api/public') || pathname.startsWith('/logo') || /\.(jpg|jpeg|png|gif|webp|svg|ico)$/i.test(pathname)
+  const isProtected = protectedPaths.some(p => pathname === p || pathname.startsWith(p + '/'))
+  const isPublic =
+    pathname === '/' ||
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/api/public') ||
+    pathname.startsWith('/logo') ||
+    /\.(jpg|jpeg|png|gif|webp|svg|ico)$/i.test(pathname)
 
   if (isProtected && !isPublic) {
-    const cookieName = cookieNameForPath(pathname)
-    const token = request.cookies.get(cookieName)?.value
-    if (!token) {
-      return NextResponse.redirect(new URL('/login', request.url))
+    const cookieName   = cookieNameForPath(pathname)
+    const expectedRole = EXPECTED_ROLE_BY_COOKIE[cookieName]
+    const token        = request.cookies.get(cookieName)?.value
+
+    if (!token || !expectedRole || !(await isValidRoleToken(token, expectedRole))) {
+      const loginUrl = new URL('/login', request.url)
+      const redirectRes = NextResponse.redirect(loginUrl)
+      if (token) {
+        redirectRes.cookies.set(cookieName, '', {
+          httpOnly: true,
+          secure:   process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          maxAge:   0,
+          path:     '/',
+        })
+      }
+      return redirectRes
     }
   }
 
-  // Teruskan path saat ini via header, supaya Server Component (getSession)
-  // tahu area (Admin/Biro/Sekolah) mana yang sedang diakses dan membaca
-  // cookie sesi yang tepat — bukan cookie sesi peran lain yang mungkin
-  // juga sedang login di browser yang sama.
+  // Teruskan path saat ini via header untuk Server Component getSession()
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-pathname', pathname)
   const response = NextResponse.next({ request: { headers: requestHeaders } })
 
-  // ── 7. Tambah security headers di setiap response ────────
+  // ── 6. Security headers di setiap response ────────────────
   response.headers.set('X-Content-Type-Options', 'nosniff')
   response.headers.set('X-Frame-Options', 'DENY')
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -91,7 +114,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Match semua kecuali file statis Next.js internal
     '/((?!_next/static|_next/image|favicon.ico).*)',
     '/_next/image',
   ],

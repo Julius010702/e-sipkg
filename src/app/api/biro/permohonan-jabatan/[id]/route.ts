@@ -25,11 +25,9 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   const session = await getSessionFromRequest(req)
-  // Log sesi masuk untuk debugging approval/forbidden cases
-  console.log('[api] PUT /api/biro/permohonan-jabatan/:id - session:', session)
   if (!session || (session.role !== 'ADMIN' && session.role !== 'BIRO')) return apiError('Forbidden', 403)
 
-  const adminId = (session as any).userId ?? (session as any).id // sesuaikan
+  const adminId = session.id
 
   const existing = await prisma.permohonanJabatan.findUnique({ where: { id: params.id } })
   if (!existing) return apiError('Permohonan tidak ditemukan', 404)
@@ -39,30 +37,34 @@ export async function PUT(
   const parsed = putSchema.safeParse(body)
   if (!parsed.success) return apiError(parsed.error.errors[0].message)
 
-  const updated = await prisma.permohonanJabatan.update({
-    where: { id: params.id },
-    data: {
-      status:         parsed.data.status,
-      catatanAdmin:   parsed.data.catatanAdmin ?? undefined,
-      diprosesOlehId: adminId ?? undefined,
-      diprosesPada:   new Date(),
-    },
-  })
-
-  if (parsed.data.status === 'DISETUJUI') {
-    const sudahAda = await prisma.jabatanGuru.findFirst({
-      where: { namaJabatan: { equals: existing.namaJabatan, mode: 'insensitive' } },
+  const updated = await prisma.$transaction(async (tx) => {
+    const perm = await tx.permohonanJabatan.update({
+      where: { id: params.id },
+      data: {
+        status:         parsed.data.status,
+        catatanAdmin:   parsed.data.catatanAdmin ?? undefined,
+        diprosesOlehId: adminId,
+        diprosesPada:   new Date(),
+      },
     })
-    if (!sudahAda) {
-      await prisma.jabatanGuru.create({
-        data: {
-          namaJabatan: existing.namaJabatan,
-          jamStandar:  parsed.data.jamStandar ?? 24,
-          isBK:        parsed.data.isBK ?? false,
-        },
+
+    if (parsed.data.status === 'DISETUJUI') {
+      const sudahAda = await tx.jabatanGuru.findFirst({
+        where: { namaJabatan: { equals: existing.namaJabatan, mode: 'insensitive' } },
       })
+      if (!sudahAda) {
+        await tx.jabatanGuru.create({
+          data: {
+            namaJabatan: existing.namaJabatan,
+            jamStandar:  parsed.data.jamStandar ?? 24,
+            isBK:        parsed.data.isBK ?? false,
+          },
+        })
+      }
     }
-  }
+
+    return perm
+  })
 
   await notifSekolah(
     existing.sekolahId,

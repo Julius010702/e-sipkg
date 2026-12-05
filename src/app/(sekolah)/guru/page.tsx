@@ -325,7 +325,7 @@ export default function GuruPage() {
       const lm = loadMapByGroup.get(grp.namaJabatan)!
       const kebutuhanGuru = Array.from(lm.values()).reduce((s, v) => s + v, 0)
       const totalASN = grp.totalPNS + grp.totalPPPK
-      return { ...grp, kebutuhanGuru, totalASN, selisih: totalASN - Math.round(kebutuhanGuru) }
+      return { ...grp, kebutuhanGuru, totalASN, selisih: Math.ceil(kebutuhanGuru) - totalASN }
     })
   }, [guruList])
 
@@ -525,8 +525,8 @@ export default function GuruPage() {
   const totalPNS       = groupedList.reduce((s, g) => s + g.totalPNS, 0)
   const totalPPPK      = groupedList.reduce((s, g) => s + g.totalPPPK, 0)
   const totalASN       = totalPNS + totalPPPK
-  const totalKebutuhan = groupedList.reduce((s, g) => s + Math.round(g.kebutuhanGuru), 0)
-  const totalSelisih   = totalASN - totalKebutuhan
+  const totalKebutuhan = groupedList.reduce((s, g) => s + Math.ceil(g.kebutuhanGuru), 0)
+  const totalSelisih   = totalKebutuhan - totalASN
   const totalPNSForm   =
     (Number(form.pnsAhliPertama) || 0) +
     (Number(form.pnsAhliMuda) || 0) +
@@ -583,9 +583,9 @@ export default function GuruPage() {
             { label: 'Total Guru PNS',      value: totalPNS,         color: 'text-blue-700' },
             { label: 'Total Guru PPPK',     value: totalPPPK,        color: 'text-indigo-700' },
             {
-              label: totalSelisih < 0 ? 'Kekurangan' : totalSelisih > 0 ? 'Kelebihan' : 'Terpenuhi',
+              label: totalSelisih > 0 ? 'Kekurangan' : totalSelisih < 0 ? 'Kelebihan' : 'Terpenuhi',
               value: Math.abs(totalSelisih),
-              color: totalSelisih < 0 ? 'text-red-600' : totalSelisih > 0 ? 'text-emerald-600' : 'text-gray-400',
+              color: totalSelisih > 0 ? 'text-red-600' : totalSelisih < 0 ? 'text-emerald-600' : 'text-gray-400',
             },
           ].map(({ label, value, color }) => (
             <div key={label} className="rounded-xl border border-gray-200 bg-white px-4 py-3.5">
@@ -800,8 +800,8 @@ export default function GuruPage() {
                   </td>
                 </tr>
               ) : pagedList.map((g, i) => {
-                const keb          = Math.round(g.kebutuhanGuru)
-                const selisihBaris = g.totalASN - keb
+                const keb          = Math.ceil(g.kebutuhanGuru)
+                const selisihBaris = keb - g.totalASN
                 const rumus        = g.isBK
                   ? `siswa / 150 = ${keb}`
                   : `(${g.jamMengajarPerMinggu} × ${g.jumlahRombel}) / 24 = ${keb}`
@@ -826,10 +826,10 @@ export default function GuruPage() {
                     <td className="border border-gray-200 px-3 py-2.5 text-center text-gray-600">{g.totalPPPK}</td>
                     <td className="border border-gray-200 px-3 py-2.5 text-center font-semibold text-gray-800">{g.totalASN}</td>
                     <td className="border border-gray-200 px-3 py-2.5 text-center font-semibold text-red-600">
-                      {selisihBaris < 0 ? Math.abs(selisihBaris) : ''}
+                      {selisihBaris > 0 ? selisihBaris : ''}
                     </td>
                     <td className="border border-gray-200 px-3 py-2.5 text-center font-semibold text-emerald-600">
-                      {selisihBaris > 0 ? selisihBaris : ''}
+                      {selisihBaris < 0 ? Math.abs(selisihBaris) : ''}
                     </td>
                     <td className="border border-gray-200 px-3 py-2.5 text-center">
                       <div className="flex gap-1 justify-center">
@@ -861,10 +861,10 @@ export default function GuruPage() {
                   <td className="border border-gray-200 px-3 py-2.5 text-center text-xs font-bold text-gray-800">{totalPPPK}</td>
                   <td className="border border-gray-200 px-3 py-2.5 text-center text-xs font-bold text-gray-800">{totalASN}</td>
                   <td className="border border-gray-200 px-3 py-2.5 text-center text-xs font-bold text-red-600">
-                    {totalSelisih < 0 ? Math.abs(totalSelisih) : ''}
+                    {totalSelisih > 0 ? totalSelisih : ''}
                   </td>
                   <td className="border border-gray-200 px-3 py-2.5 text-center text-xs font-bold text-emerald-600">
-                    {totalSelisih > 0 ? totalSelisih : ''}
+                    {totalSelisih < 0 ? Math.abs(totalSelisih) : ''}
                   </td>
                   <td className="border border-gray-200" />
                 </tr>

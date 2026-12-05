@@ -22,7 +22,7 @@ export const ALL_SESSION_COOKIES = Object.values(ROLE_COOKIE)
 // MASTER DATA kabupaten/kota yang dipakai Admin & Biro — beda dengan
 // '/wilayah' (halaman) dan '/api/wilayah-monitor' (API) milik role
 // WILAYAH di sini, jadi tidak saling tertukar.
-const ADMIN_PREFIXES   = ['/admin']
+const ADMIN_PREFIXES   = ['/admin', '/api/admin', '/api/users']
 const BIRO_PREFIXES    = ['/biro', '/api/biro', '/api/analisis', '/api/validasi']
 const WILAYAH_PREFIXES = ['/wilayah', '/api/wilayah-monitor']
 

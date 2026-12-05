@@ -30,11 +30,11 @@ export default async function BiroSekolahPage({ searchParams }: Props) {
 
   // Hitung kalkulasi di luar JSX agar tidak ada desimal
   const sekolahList = rawList.map(s => {
-    const totalKebutuhan = Math.round(s.guruJabatan.reduce((sum, g) => sum + g.kebutuhanGuru, 0))
+    const totalKebutuhan = s.guruJabatan.reduce((sum, g) => sum + Math.ceil(g.kebutuhanGuru), 0)
     const totalPNS       = s.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPNS, 0)
     const totalPPPK      = s.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPPPK, 0)
     const totalASN       = totalPNS + totalPPPK
-    const selisih        = totalASN - totalKebutuhan
+    const selisih        = totalKebutuhan - totalASN
     return {
       id:           s.id,
       nama:         s.nama,
@@ -114,10 +114,10 @@ export default async function BiroSekolahPage({ searchParams }: Props) {
                   <td className="border border-gray-300 px-3 py-2.5 text-center">{s.totalPPPK}</td>
                   <td className="border border-gray-300 px-3 py-2.5 text-center font-semibold">{s.totalASN}</td>
                   <td className="border border-gray-300 px-3 py-2.5 text-center font-bold text-red-600">
-                    {s.selisih < 0 ? Math.abs(s.selisih) : ''}
+                    {s.selisih > 0 ? s.selisih : ''}
                   </td>
                   <td className="border border-gray-300 px-3 py-2.5 text-center font-bold text-green-600">
-                    {s.selisih > 0 ? s.selisih : ''}
+                    {s.selisih < 0 ? Math.abs(s.selisih) : ''}
                   </td>
                   <td className="border border-gray-300 px-3 py-2.5 text-center">
                     <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${statusDataColor(s.statusData)}`}>

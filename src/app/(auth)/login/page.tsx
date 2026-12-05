@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
-const CAPTCHA_DURATION = 15;
+const CAPTCHA_DURATION = 30;
 
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800;900&display=swap');
@@ -170,15 +170,7 @@ html,body{height:100%;font-family:'Plus Jakarta Sans',system-ui,sans-serif;-webk
 }
 `;
 
-function generateMath() {
-  const ops = ["+", "-", "×"] as const;
-  const op = ops[Math.floor(Math.random() * ops.length)];
-  let a: number, b: number, answer: number;
-  if (op === "+") { a = Math.floor(Math.random() * 80) + 10; b = Math.floor(Math.random() * 80) + 10; answer = a + b; }
-  else if (op === "-") { a = Math.floor(Math.random() * 60) + 30; b = Math.floor(Math.random() * (a - 1)) + 1; answer = a - b; }
-  else { a = Math.floor(Math.random() * 11) + 2; b = Math.floor(Math.random() * 9) + 2; answer = a * b; }
-  return { question: `${a} ${op} ${b} = ?`, answer };
-}
+// Soal CAPTCHA dibuat & diverifikasi di server (/api/auth/captcha)
 
 // ─── Icon helpers ─────────────────────────────────────────────────────────────
 function IcoPhone() {
@@ -315,7 +307,7 @@ export default function LoginPage() {
   const [mounted, setMounted]   = useState(false);
   const [showContact, setShowContact] = useState(false);  // ← state modal
 
-  const [math, setMath]           = useState({ question: "", answer: 0 });
+  const [math, setMath]           = useState({ question: "Memuat…", captchaToken: "" });
   const [mathInput, setMathInput] = useState("");
   const [mathError, setMathError] = useState("");
   const [timeLeft, setTimeLeft]   = useState(CAPTCHA_DURATION);
@@ -323,35 +315,69 @@ export default function LoginPage() {
   const nipRef   = useRef<HTMLInputElement>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-  const refreshMath = useCallback(() => {
-    setMath(generateMath()); setMathInput(""); setMathError(""); setTimeLeft(CAPTCHA_DURATION);
+  const refreshMath = useCallback(async () => {
+    setMathInput("");
+    setMathError("");
+    setTimeLeft(CAPTCHA_DURATION);
+    try {
+      const res = await fetch("/api/auth/captcha", { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok && json?.data?.question && json?.data?.captchaToken) {
+        setMath({ question: json.data.question, captchaToken: json.data.captchaToken });
+      } else {
+        setMath({ question: "Gagal memuat", captchaToken: "" });
+      }
+    } catch {
+      setMath({ question: "Gagal memuat", captchaToken: "" });
+    }
   }, []);
 
   const startTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
-      setTimeLeft(prev => { if (prev <= 1) { refreshMath(); return CAPTCHA_DURATION; } return prev - 1; });
+      setTimeLeft(prev => { if (prev <= 1) { void refreshMath(); return CAPTCHA_DURATION; } return prev - 1; });
     }, 1000);
   }, [refreshMath]);
 
-  const handleRefreshCap = useCallback(() => { refreshMath(); startTimer(); }, [refreshMath, startTimer]);
+  const handleRefreshCap = useCallback(() => { void refreshMath(); startTimer(); }, [refreshMath, startTimer]);
 
   useEffect(() => {
-    setMounted(true); setMath(generateMath());
+    setMounted(true);
+    void refreshMath();
     setTimeout(() => nipRef.current?.focus(), 350);
     startTimer();
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, [startTimer]);
+  }, [refreshMath, startTimer]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault(); setError(""); setMathError("");
-    if (parseInt(mathInput) !== math.answer) { setMathError("Jawaban captcha salah, soal telah diperbarui"); handleRefreshCap(); return; }
+    if (!math.captchaToken) { setMathError("Soal verifikasi belum siap, silakan muat ulang."); handleRefreshCap(); return; }
+    if (!mathInput.trim()) { setMathError("Jawaban captcha wajib diisi"); return; }
     if (timerRef.current) clearInterval(timerRef.current);
     setLoading(true);
     try {
-      const res  = await fetch("/api/auth/login", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ nip: nip.trim(), password }) });
+      const res  = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nip: nip.trim(),
+          password,
+          captchaToken: math.captchaToken,
+          captchaAnswer: mathInput.trim(),
+        }),
+      });
       const data = await res.json();
-      if (!res.ok) { setError(data.error || "Login gagal. Periksa kembali NIP dan password."); setLoading(false); handleRefreshCap(); return; }
+      if (!res.ok) {
+        const errMsg = data.error || "Login gagal. Periksa kembali NIP dan password.";
+        if (errMsg.toLowerCase().includes("captcha")) {
+          setMathError(errMsg);
+        } else {
+          setError(errMsg);
+        }
+        setLoading(false);
+        handleRefreshCap();
+        return;
+      }
       switch (data.data?.role) {
         case "SEKOLAH": router.push("/dashboard"); break;
         case "WILAYAH": router.push("/wilayah/dashboard"); break;

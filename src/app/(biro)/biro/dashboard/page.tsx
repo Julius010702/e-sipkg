@@ -50,11 +50,11 @@ export default async function BiroDashboardPage({
   }
 
   const anjabList = sekolahList.map(s => {
-    const kebutuhan = Math.round(s.guruJabatan.reduce((sum, g) => sum + g.kebutuhanGuru, 0))
+    const kebutuhan = s.guruJabatan.reduce((sum, g) => sum + Math.ceil(g.kebutuhanGuru), 0)
     const pns       = s.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPNS, 0)
     const pppk      = s.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPPPK, 0)
     const totalASN  = pns + pppk
-    const selisih   = totalASN - kebutuhan
+    const selisih   = kebutuhan - totalASN
     return { ...s, kebutuhan, pns, pppk, totalASN, selisih }
   })
 
@@ -63,7 +63,7 @@ export default async function BiroDashboardPage({
   const totalPPPK      = anjabList.reduce((s, x) => s + x.pppk, 0)
   const totalASN       = totalPNS + totalPPPK
 
-  const topKekurangan = anjabList.filter(s => s.selisih < 0).sort((a, b) => a.selisih - b.selisih).slice(0, 5)
+  const topKekurangan = anjabList.filter(s => s.selisih > 0).sort((a, b) => b.selisih - a.selisih).slice(0, 5)
 
   const pengumumanList = await prisma.pengumuman.findMany({
     orderBy: { tanggal: 'desc' },

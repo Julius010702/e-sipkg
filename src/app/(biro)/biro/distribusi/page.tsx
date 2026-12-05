@@ -1,224 +1,167 @@
-﻿import { prisma } from '@/lib/prisma'
+﻿import { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import DistribusiClient from './DistribusiClient'
+
+export const dynamic = 'force-dynamic'
 
 export default async function DistribusiPage() {
-  const sekolahList = await prisma.sekolah.findMany({
-    include: { wilayah: true, guruJabatan: true },
-    orderBy: [{ wilayah: { nama: 'asc' } }, { nama: 'asc' }],
+  const [periodeList, wilayahList, jabatanMaster, sekolahRows, detailRows] = await Promise.all([
+    prisma.periodeLaporan.findMany({
+      orderBy: [{ tahunAjaran: 'desc' }, { semester: 'asc' }],
+      select: { id: true, nama: true, tahunAjaran: true, semester: true, isAktif: true },
+    }),
+    prisma.wilayah.findMany({
+      orderBy: { nama: 'asc' },
+      select: { id: true, nama: true },
+    }),
+    prisma.guruJabatan.findMany({
+      distinct: ['namaJabatan'],
+      select: { namaJabatan: true },
+      orderBy: { namaJabatan: 'asc' },
+    }),
+    prisma.$queryRaw<Array<{
+      id:           string
+      nama:         string
+      jenisSekolah: string
+      wilayahId:    string
+      wilayahNama:  string
+      kebutuhan:    number
+      pns:          bigint
+      pppk:         bigint
+      totalASN:     bigint
+    }>>(Prisma.sql`
+      SELECT
+        s.id                                                       AS "id",
+        s.nama                                                     AS "nama",
+        s."jenisSekolah"::text                                     AS "jenisSekolah",
+        w.id                                                       AS "wilayahId",
+        w.nama                                                     AS "wilayahNama",
+        COALESCE(SUM(CEIL(gj."kebutuhanGuru")), 0)::int            AS "kebutuhan",
+        COALESCE(SUM(gj."jumlahGuruPNS"), 0)                       AS "pns",
+        COALESCE(SUM(gj."jumlahGuruPPPK"), 0)                      AS "pppk",
+        COALESCE(SUM(gj."jumlahGuruPNS" + gj."jumlahGuruPPPK"), 0) AS "totalASN"
+      FROM sekolah s
+      INNER JOIN wilayah w ON w.id = s."wilayahId"
+      LEFT JOIN guru_jabatan gj ON gj."sekolahId" = s.id
+      GROUP BY s.id, s.nama, s."jenisSekolah", w.id, w.nama
+      ORDER BY w.nama ASC, s.nama ASC
+    `),
+    prisma.$queryRaw<Array<{
+      namaJabatan:    string
+      jenjangJabatan: string
+      isBK:           boolean
+      sekolahId:      string
+      namaSekolah:    string
+      wilayah:        string
+      selisih:        number
+    }>>(Prisma.sql`
+      SELECT
+        gj."namaJabatan"                                                       AS "namaJabatan",
+        gj."jenjangJabatan"::text                                              AS "jenjangJabatan",
+        BOOL_OR(gj."isBK")                                                     AS "isBK",
+        s.id                                                                   AS "sekolahId",
+        s.nama                                                                 AS "namaSekolah",
+        w.nama                                                                 AS "wilayah",
+        COALESCE(SUM(CEIL(gj."kebutuhanGuru") - (gj."jumlahGuruPNS" + gj."jumlahGuruPPPK")), 0)::int AS "selisih"
+      FROM guru_jabatan gj
+      INNER JOIN sekolah s ON s.id = gj."sekolahId"
+      INNER JOIN wilayah w ON w.id = s."wilayahId"
+      GROUP BY gj."namaJabatan", gj."jenjangJabatan", s.id, s.nama, w.nama
+      HAVING COALESCE(SUM(CEIL(gj."kebutuhanGuru") - (gj."jumlahGuruPNS" + gj."jumlahGuruPPPK")), 0) <> 0
+      ORDER BY gj."namaJabatan" ASC, gj."jenjangJabatan" ASC, ABS(COALESCE(SUM(CEIL(gj."kebutuhanGuru") - (gj."jumlahGuruPNS" + gj."jumlahGuruPPPK")), 0)) DESC
+    `),
+  ])
+
+  const perSekolah = sekolahRows.map(s => {
+    const kebutuhan = Number(s.kebutuhan)
+    const pns       = Number(s.pns)
+    const pppk      = Number(s.pppk)
+    const totalASN  = Number(s.totalASN)
+    const selisih   = kebutuhan - totalASN
+    return {
+      id:           s.id,
+      nama:         s.nama,
+      jenisSekolah: s.jenisSekolah,
+      wilayah:      { id: s.wilayahId, nama: s.wilayahNama },
+      kebutuhan,
+      pns,
+      pppk,
+      totalASN,
+      selisih,
+      kurang:       selisih > 0 ? selisih : 0,
+      lebih:        selisih < 0 ? Math.abs(selisih) : 0,
+    }
   })
 
-  const anjabList = sekolahList.map(s => {
-    const kebutuhan = Math.round(s.guruJabatan.reduce((sum, g) => sum + g.kebutuhanGuru, 0))
-    const pns       = s.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPNS, 0)
-    const pppk      = s.guruJabatan.reduce((sum, g) => sum + g.jumlahGuruPPPK, 0)
-    const totalASN  = pns + pppk
-    const selisih   = totalASN - kebutuhan
-    return { ...s, kebutuhan, pns, pppk, totalASN, selisih }
-  })
-
-  const kekurangan = anjabList.filter(s => s.selisih < 0).sort((a, b) => a.selisih - b.selisih)
-  const kelebihan  = anjabList.filter(s => s.selisih > 0).sort((a, b) => b.selisih - a.selisih)
-
-  const jabatanMap = new Map<string, {
-    nama: string
-    defisit: { sekolah: string; wilayah: string; jumlah: number }[]
-    surplus:  { sekolah: string; wilayah: string; jumlah: number }[]
+  type SekolahEntry = { sekolahId: string; namaSekolah: string; wilayah: string; nilai: number; selisih: number }
+  const map = new Map<string, {
+    namaJabatan: string
+    jenjangJabatan: string
+    isBK: boolean
+    totalSurplus: number
+    totalDefisit: number
+    bisaDipindah: number
+    sekolahSurplus: SekolahEntry[]
+    sekolahDefisit: SekolahEntry[]
   }>()
 
-  sekolahList.forEach(s => {
-    s.guruJabatan.forEach(g => {
-      const asn = g.jumlahGuruPNS + g.jumlahGuruPPPK
-      const keb = Math.round(g.kebutuhanGuru)
-      const sel = asn - keb
-      if (sel === 0) return
+  for (const r of detailRows) {
+    const key     = `${r.namaJabatan}|||${r.jenjangJabatan}`
+    const selisih = Number(r.selisih)
+    if (!map.has(key)) {
+      map.set(key, {
+        namaJabatan: r.namaJabatan,
+        jenjangJabatan: r.jenjangJabatan,
+        isBK: Boolean(r.isBK),
+        totalSurplus: 0,
+        totalDefisit: 0,
+        bisaDipindah: 0,
+        sekolahSurplus: [],
+        sekolahDefisit: [],
+      })
+    }
+    const entry = map.get(key)!
+    const info: SekolahEntry = {
+      sekolahId: r.sekolahId,
+      namaSekolah: r.namaSekolah,
+      wilayah: r.wilayah,
+      nilai: Math.abs(selisih),
+      selisih,
+    }
+    if (selisih > 0) {
+      entry.totalDefisit += selisih
+      entry.sekolahDefisit.push(info)
+    } else if (selisih < 0) {
+      entry.totalSurplus += Math.abs(selisih)
+      entry.sekolahSurplus.push(info)
+    }
+  }
 
-      const mapKey = `${g.namaJabatan}||${g.jenjangJabatan}`
-      if (!jabatanMap.has(mapKey)) {
-        const labelJenjang: Record<string, string> = {
-          AHLI_PERTAMA: 'Ahli Pertama', AHLI_MUDA: 'Ahli Muda',
-          AHLI_MADYA: 'Ahli Madya',     AHLI_UTAMA: 'Ahli Utama',
-        }
-        jabatanMap.set(mapKey, {
-          nama: `${g.namaJabatan} (${labelJenjang[g.jenjangJabatan] ?? g.jenjangJabatan})`,
-          defisit: [], surplus: [],
-        })
-      }
-      const entry = jabatanMap.get(mapKey)!
-      if (sel < 0) entry.defisit.push({ sekolah: s.nama, wilayah: s.wilayah.nama, jumlah: Math.abs(sel) })
-      if (sel > 0) entry.surplus.push({ sekolah: s.nama, wilayah: s.wilayah.nama, jumlah: sel })
-    })
-  })
-
-  const rekomendasiList = Array.from(jabatanMap.entries())
-    .filter(([, v]) => v.defisit.length > 0 && v.surplus.length > 0)
-    .map(([id, v]) => ({
-      id, nama: v.nama,
-      totalDefisit: v.defisit.reduce((s, x) => s + x.jumlah, 0),
-      totalSurplus: v.surplus.reduce((s, x) => s + x.jumlah, 0),
-      defisit: v.defisit.sort((a, b) => b.jumlah - a.jumlah),
-      surplus: v.surplus.sort((a, b) => b.jumlah - a.jumlah),
-    }))
+  const rekomendasi = Array.from(map.values())
+    .map(d => ({ ...d, bisaDipindah: Math.min(d.totalDefisit, d.totalSurplus) }))
+    .filter(d => d.sekolahDefisit.length > 0 && d.sekolahSurplus.length > 0)
     .sort((a, b) => b.totalDefisit - a.totalDefisit)
 
   return (
-    <div className="space-y-5">
-
-      {/* Page Header */}
-      <div>
-        <h2 className="text-lg sm:text-xl font-bold text-gray-900">Dasar Pemerataan Guru</h2>
-        <p className="text-sm text-gray-500 mt-0.5">Rekomendasi distribusi guru dari sekolah surplus ke sekolah defisit</p>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-4">
-          <p className="text-sm font-medium text-red-700">Sekolah Kekurangan</p>
-          <p className="text-3xl font-bold text-red-700 mt-1 tabular-nums">{kekurangan.length}</p>
-          <p className="text-xs text-red-400 mt-1">
-            Total kurang: {kekurangan.reduce((s, x) => s + Math.abs(x.selisih), 0)} guru
-          </p>
-        </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4">
-          <p className="text-sm font-medium text-emerald-700">Sekolah Kelebihan</p>
-          <p className="text-3xl font-bold text-emerald-700 mt-1 tabular-nums">{kelebihan.length}</p>
-          <p className="text-xs text-emerald-400 mt-1">
-            Total lebih: {kelebihan.reduce((s, x) => s + x.selisih, 0)} guru
-          </p>
-        </div>
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-5 py-4">
-          <p className="text-sm font-medium text-blue-700">Jabatan Bisa Dirotasi</p>
-          <p className="text-3xl font-bold text-blue-700 mt-1 tabular-nums">{rekomendasiList.length}</p>
-          <p className="text-xs text-blue-400 mt-1">Ada sekolah surplus &amp; defisit</p>
-        </div>
-      </div>
-
-      {/* Tabel Distribusi */}
-      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-gray-100 bg-indigo-900">
-          <h3 className="text-sm font-semibold text-white">Tabel Distribusi Format ANJAB &amp; ABK</h3>
-          <p className="text-xs text-indigo-300 mt-0.5">Perbandingan kebutuhan vs bezeting ASN untuk dasar pemerataan</p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs" style={{ minWidth: '640px' }}>
-            <thead>
-              <tr>
-                <Th rowSpan={2}>No</Th>
-                <Th rowSpan={2} left>Nama Sekolah</Th>
-                <Th rowSpan={2}>Kebutuhan Guru</Th>
-                <Th colSpan={2}>Bezeting ASN</Th>
-                <Th rowSpan={2}>Total ASN</Th>
-                <Th colSpan={2}>Kebutuhan</Th>
-                <Th rowSpan={2}>Rekomendasi</Th>
-              </tr>
-              <tr>
-                <Th>PNS</Th><Th>PPPK</Th><Th>Kurang</Th><Th>Lebih</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {anjabList.map((s, i) => (
-                <tr key={s.id} className={
-                  s.selisih < 0 ? 'bg-red-50/60'
-                  : s.selisih > 0 ? 'bg-emerald-50/60'
-                  : i % 2 === 0 ? 'bg-white' : 'bg-gray-50/60'
-                }>
-                  <Td>{i + 1}</Td>
-                  <Td left>
-                    <span className="font-medium">{s.nama}</span>
-                    <span className="block text-[10px] text-gray-400">{s.wilayah.nama}</span>
-                  </Td>
-                  <Td bold>{s.kebutuhan}</Td>
-                  <Td>{s.pns}</Td>
-                  <Td>{s.pppk}</Td>
-                  <Td bold>{s.totalASN}</Td>
-                  <Td red>{s.selisih < 0 ? Math.abs(s.selisih) : ''}</Td>
-                  <Td green>{s.selisih > 0 ? s.selisih : ''}</Td>
-                  <Td>
-                    {s.selisih < 0
-                      ? <span className="rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[10px] font-medium">Butuh Tambahan</span>
-                      : s.selisih > 0
-                        ? <span className="rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-[10px] font-medium">Bisa Dipindah</span>
-                        : <span className="text-gray-400 text-[10px]">Seimbang</span>
-                    }
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Rekomendasi per Jabatan */}
-      {rekomendasiList.length > 0 && (
-        <div className="space-y-4">
-          <h3 className="text-sm font-semibold text-gray-800">Rekomendasi Rotasi per Jabatan</h3>
-          {rekomendasiList.map(r => (
-            <div key={r.id} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-              <div className="px-5 py-3 bg-gray-50/70 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold text-gray-800">{r.nama}</h4>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  <span className="bg-red-100 text-red-700 px-2 py-1 rounded-full">Defisit: {r.totalDefisit}</span>
-                  <span className="bg-emerald-100 text-emerald-700 px-2 py-1 rounded-full">Surplus: {r.totalSurplus}</span>
-                  <span className="bg-blue-100 text-blue-700 px-2 py-1 rounded-full font-semibold">
-                    Bisa pindah: {Math.min(r.totalDefisit, r.totalSurplus)}
-                  </span>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
-                <div className="p-4">
-                  <p className="text-[10px] font-bold text-red-600 uppercase tracking-wider mb-2.5">Sekolah Kekurangan</p>
-                  {r.defisit.slice(0, 5).map((d, i) => (
-                    <div key={i} className="flex justify-between items-center bg-red-50 px-3 py-2 rounded-lg mb-1.5 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium text-gray-800 truncate block">{d.sekolah}</span>
-                        <span className="text-gray-400 text-[10px]">{d.wilayah}</span>
-                      </div>
-                      <span className="font-bold text-red-600 ml-2 flex-shrink-0">−{d.jumlah}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="p-4">
-                  <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider mb-2.5">Sekolah Kelebihan</p>
-                  {r.surplus.slice(0, 5).map((s, i) => (
-                    <div key={i} className="flex justify-between items-center bg-emerald-50 px-3 py-2 rounded-lg mb-1.5 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium text-gray-800 truncate block">{s.sekolah}</span>
-                        <span className="text-gray-400 text-[10px]">{s.wilayah}</span>
-                      </div>
-                      <span className="font-bold text-emerald-600 ml-2 flex-shrink-0">+{s.jumlah}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-    </div>
+    <DistribusiClient
+      periodeList={periodeList}
+      wilayahList={wilayahList}
+      jabatanNames={jabatanMaster.map(j => j.namaJabatan)}
+      initialData={{
+        rekomendasi,
+        perSekolah,
+        summary: {
+          totalSekolah:    perSekolah.length,
+          sekolahKurang:   perSekolah.filter(s => s.selisih > 0).length,
+          sekolahLebih:    perSekolah.filter(s => s.selisih < 0).length,
+          sekolahCukup:    perSekolah.filter(s => s.selisih === 0).length,
+          totalKebutuhan:  perSekolah.reduce((a, s) => a + s.kebutuhan, 0),
+          totalASN:        perSekolah.reduce((a, s) => a + s.totalASN, 0),
+          totalKekurangan: perSekolah.reduce((a, s) => a + s.kurang, 0),
+          totalKelebihan:  perSekolah.reduce((a, s) => a + s.lebih, 0),
+          jabatanRotasi:   rekomendasi.length,
+        },
+      }}
+    />
   )
 }
-
-function Th({ children, colSpan, rowSpan, left }: {
-  children?: React.ReactNode; colSpan?: number; rowSpan?: number; left?: boolean
-}) {
-  return (
-    <th colSpan={colSpan} rowSpan={rowSpan}
-      className={`border border-gray-200 bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-600 whitespace-nowrap ${left ? 'text-left' : 'text-center'}`}>
-      {children}
-    </th>
-  )
-}
-
-function Td({ children, left, bold, red, green }: {
-  children?: React.ReactNode; left?: boolean; bold?: boolean; red?: boolean; green?: boolean
-}) {
-  return (
-    <td className={[
-      'border border-gray-200 px-3 py-2.5 text-xs',
-      left  ? 'text-left'   : 'text-center',
-      bold  ? 'font-semibold text-gray-800' : 'text-gray-600',
-      red   ? 'font-semibold text-red-600'      : '',
-      green ? 'font-semibold text-emerald-600'  : '',
-    ].join(' ')}>{children}</td>
-  )
-}
-

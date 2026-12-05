@@ -4,23 +4,23 @@
 
 /**
  * Hitung kebutuhan guru mapel (non-BK)
- * Formula: (jamMengajar × jumlahRombel) / 24
+ * Formula: CEIL((jamMengajar × jumlahRombel) / 24)
  */
 export function hitungKebutuhanGuruMapel(
   jamMengajarPerMinggu: number,
   jumlahRombel: number
 ): number {
   if (jamMengajarPerMinggu <= 0 || jumlahRombel <= 0) return 0
-  return Math.round((jamMengajarPerMinggu * jumlahRombel) / 24)
+  return Math.ceil((jamMengajarPerMinggu * jumlahRombel) / 24)
 }
 
 /**
  * Hitung kebutuhan guru BK
- * Formula: jumlahSiswa / 150
+ * Formula: CEIL(jumlahSiswa / 150)
  */
 export function hitungKebutuhanGuruBK(jumlahSiswa: number): number {
   if (jumlahSiswa <= 0) return 0
-  return Math.round(jumlahSiswa / 150)
+  return Math.ceil(jumlahSiswa / 150)
 }
 
 /**
@@ -31,10 +31,25 @@ export function hitungTersedia(pns: number, pppk: number): number {
 }
 
 /**
- * Hitung selisih (+ = kurang, - = lebih)
+ * Hitung selisih (+ = kurang, - = lebih, 0 = terpenuhi)
+ * Standar baku: selisih = kebutuhan - tersedia
  */
 export function hitungSelisih(kebutuhan: number, tersedia: number): number {
   return kebutuhan - tersedia
+}
+
+/**
+ * Hitung jumlah kekurangan guru (positif jika kebutuhan > tersedia, selain itu 0)
+ */
+export function hitungKekurangan(selisih: number): number {
+  return selisih > 0 ? selisih : 0
+}
+
+/**
+ * Hitung jumlah kelebihan guru (positif jika tersedia > kebutuhan, selain itu 0)
+ */
+export function hitungKelebihan(selisih: number): number {
+  return selisih < 0 ? Math.abs(selisih) : 0
 }
 
 export interface KalkulasiInput {

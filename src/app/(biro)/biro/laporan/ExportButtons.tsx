@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-interface AnjabRow {
+export interface AnjabRow {
   nama: string
   jenisSekolah: string
   wilayah: string
@@ -14,88 +14,105 @@ interface AnjabRow {
   lebih: number | null
 }
 
+export interface ExportFilterParams {
+  periodeId?: string
+  wilayahId?: string
+  sekolahId?: string
+  jenisSekolah?: string
+  periodeLabel?: string
+  wilayahLabel?: string
+}
+
 interface ExportButtonsProps {
   data: AnjabRow[]
   totalKebutuhan: number
   totalPNS: number
   totalPPPK: number
   tanggal: string
+  filters?: ExportFilterParams
 }
 
-export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPPK, tanggal }: ExportButtonsProps) {
+async function fetchImageAsDataUrl(src: string): Promise<string | null> {
+  try {
+    const res = await fetch(src)
+    if (!res.ok) return null
+    const blob = await res.blob()
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader()
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
+}
+
+export default function ExportButtons({
+  data,
+  totalKebutuhan,
+  totalPNS,
+  totalPPPK,
+  tanggal,
+  filters,
+}: ExportButtonsProps) {
   const [loading, setLoading] = useState<string | null>(null)
 
   const totalASN    = totalPNS + totalPPPK
-  const totalKurang = totalASN < totalKebutuhan ? totalKebutuhan - totalASN : 0
-  const totalLebih  = totalASN > totalKebutuhan ? totalASN - totalKebutuhan : 0
+  // Konsisten dengan tabel & endpoint server: total Kurang/Lebih adalah jumlah per sekolah
+  const totalKurang = data.reduce((s, r) => s + (r.kurang ?? 0), 0)
+  const totalLebih  = data.reduce((s, r) => s + (r.lebih ?? 0), 0)
+
+  const subTitle = `${filters?.jenisSekolah ? `Guru ${filters.jenisSekolah}` : 'Guru SMA / SMK / SLB'} — ${filters?.wilayahLabel || 'Provinsi Nusa Tenggara Timur'}`
+  const metaLine = `${filters?.periodeLabel ? `Periode: ${filters.periodeLabel}` : `Tahun Pelajaran ${new Date().getFullYear() - 1}/${new Date().getFullYear()}`} | Dicetak: ${tanggal}`
+
+  function buildFilterQuery(): string {
+    const q = new URLSearchParams()
+    if (filters?.periodeId)    q.set('periodeId', filters.periodeId)
+    if (filters?.wilayahId)    q.set('wilayahId', filters.wilayahId)
+    if (filters?.sekolahId)    q.set('sekolahId', filters.sekolahId)
+    if (filters?.jenisSekolah) q.set('jenisSekolah', filters.jenisSekolah)
+    return q.toString()
+  }
 
   // ============================================================
-  // EXPORT EXCEL
+  // EXPORT EXCEL — menggunakan endpoint server ExcelJS agar 100%
+  // konsisten (styling, format angka, logo, lebar kolom, dan filter)
   // ============================================================
   async function exportExcel() {
     setLoading('excel')
     try {
-      const XLSX = await import('xlsx')
+      const qs = buildFilterQuery()
+      const url = `/api/biro/laporan/export/excel${qs ? `?${qs}` : ''}`
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+      if (!res.ok) {
+        const err = await res.json().catch(() => null)
+        throw new Error(err?.error || 'Gagal mengunduh file Excel')
+      }
 
-      const rows = data.map((s, i) => [
-        i + 1,
-        s.nama,
-        s.jenisSekolah,
-        s.wilayah,
-        s.kebutuhanGuru,
-        s.pns,
-        s.pppk,
-        s.totalASN,
-        s.kurang ?? '',
-        s.lebih ?? '',
-      ])
+      const blob = await res.blob()
+      const disp = res.headers.get('Content-Disposition') || ''
+      const match = disp.match(/filename="([^"]+)"/)
+      const filename = match?.[1] || `Laporan_ANJAB_ABK_${new Date().getFullYear()}.xlsx`
 
-      const totalRow = [
-        'TOTAL KESELURUHAN', '', '', '',
-        totalKebutuhan,
-        totalPNS,
-        totalPPPK,
-        totalASN,
-        totalKurang || '',
-        totalLebih || '',
-      ]
-
-      const wsData = [
-        ['PEMERINTAH PROVINSI NUSA TENGGARA TIMUR'],
-        ['BIRO ORGANISASI'],
-        ['Bagian Kelembagaan dan Analisis Jabatan'],
-        [],
-        ['REKAPITULASI ANALISIS JABATAN DAN ANALISIS BEBAN KERJA (ANJAB & ABK)'],
-        ['Guru SMA / SMK / SLB Provinsi Nusa Tenggara Timur'],
-        ['Tahun Pelajaran 2024/2025 | Dicetak: ' + tanggal],
-        [],
-        ['No', 'Nama Sekolah', 'Jenis Sekolah', 'Kabupaten/Kota', 'Kebutuhan Guru', 'Bezeting ASN', '', 'Total ASN', 'Kebutuhan', ''],
-        ['', '', '', '', '', 'PNS', 'PPPK', '', 'Kurang', 'Lebih'],
-        ...rows,
-        totalRow,
-      ]
-
-      const ws = XLSX.utils.aoa_to_sheet(wsData)
-
-      ws['!cols'] = [
-        { wch: 5 }, { wch: 35 }, { wch: 8 }, { wch: 20 },
-        { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 10 },
-        { wch: 8 }, { wch: 8 },
-      ]
-
-      const wb = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(wb, ws, 'ANJAB & ABK')
-      XLSX.writeFile(wb, `Laporan_ANJAB_ABK_${new Date().getFullYear()}.xlsx`)
+      const blobUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(blobUrl)
     } catch (e) {
       console.error(e)
-      alert('Gagal export Excel')
+      alert(e instanceof Error ? e.message : 'Gagal export Excel')
     } finally {
       setLoading(null)
     }
   }
 
   // ============================================================
-  // EXPORT PDF
+  // EXPORT PDF — kop resmi + logo + tabel rapi proporsional A4 Landscape
   // ============================================================
   async function exportPDF() {
     setLoading('pdf')
@@ -105,95 +122,164 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
       type CellHookData = import('jspdf-autotable').CellHookData
 
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+      const pageW = doc.internal.pageSize.getWidth()   // 297mm
+      const pageH = doc.internal.pageSize.getHeight()  // 210mm
+      const centerX = pageW / 2
+
+      // Logo NTT (jika tersedia)
+      const logoDataUrl = await fetchImageAsDataUrl('/logo-ntt.png')
+      if (logoDataUrl) {
+        doc.addImage(logoDataUrl, 'PNG', 16, 8, 17, 17)
+      }
 
       // Header instansi
-      doc.setFontSize(11)
-      doc.setFont('helvetica', 'bold')
-      doc.text('PEMERINTAH PROVINSI NUSA TENGGARA TIMUR', 148, 12, { align: 'center' })
+      doc.setTextColor(31, 56, 100)
       doc.setFontSize(10)
-      doc.text('BIRO ORGANISASI', 148, 18, { align: 'center' })
+      doc.setFont('helvetica', 'bold')
+      doc.text('PEMERINTAH PROVINSI NUSA TENGGARA TIMUR', centerX, 12, { align: 'center' })
+      doc.setFontSize(13)
+      doc.text('BIRO ORGANISASI', centerX, 17.5, { align: 'center' })
+      doc.setTextColor(80, 80, 80)
+      doc.setFontSize(8.5)
       doc.setFont('helvetica', 'normal')
-      doc.text('Bagian Kelembagaan dan Analisis Jabatan', 148, 23, { align: 'center' })
+      doc.text('Bagian Kelembagaan dan Analisis Jabatan', centerX, 22, { align: 'center' })
+      doc.setFontSize(7.5)
+      doc.text('Jl. El Tari No. 52, Kota Kupang, NTT  |  Telp. (0380) 821710  |  biroorganisasi@nttprov.go.id', centerX, 25.5, { align: 'center' })
 
-      // Garis pemisah
-      doc.setLineWidth(0.5)
-      doc.line(14, 26, 283, 26)
+      // Garis kop ganda
+      doc.setDrawColor(31, 56, 100)
+      doc.setLineWidth(0.7)
+      doc.line(14, 28, pageW - 14, 28)
+      doc.setLineWidth(0.25)
+      doc.line(14, 29.2, pageW - 14, 29.2)
 
       // Judul laporan
-      doc.setFontSize(11)
+      doc.setTextColor(0, 0, 0)
+      doc.setFontSize(10.5)
       doc.setFont('helvetica', 'bold')
-      doc.text('REKAPITULASI ANALISIS JABATAN DAN ANALISIS BEBAN KERJA (ANJAB & ABK)', 148, 32, { align: 'center' })
+      doc.text('REKAPITULASI ANALISIS JABATAN DAN ANALISIS BEBAN KERJA (ANJAB & ABK)', centerX, 35, { align: 'center' })
       doc.setFontSize(9)
-      doc.setFont('helvetica', 'normal')
-      doc.text('Guru SMA / SMK / SLB Provinsi Nusa Tenggara Timur', 148, 38, { align: 'center' })
-      doc.text('Tahun Pelajaran 2024/2025 | Dicetak: ' + tanggal, 148, 43, { align: 'center' })
+      doc.text(subTitle, centerX, 40, { align: 'center' })
+      doc.setFontSize(8)
+      doc.setFont('helvetica', 'italic')
+      doc.setTextColor(90, 90, 90)
+      doc.text(metaLine, centerX, 44.5, { align: 'center' })
 
+      const fmtNum = (n: number) => n.toLocaleString('id-ID')
       const tableData = data.map((s, i) => [
         i + 1,
         s.nama,
         s.jenisSekolah,
         s.wilayah,
-        s.kebutuhanGuru,
-        s.pns,
-        s.pppk,
-        s.totalASN,
-        s.kurang ?? '',
-        s.lebih ?? '',
+        fmtNum(s.kebutuhanGuru),
+        fmtNum(s.pns),
+        fmtNum(s.pppk),
+        fmtNum(s.totalASN),
+        s.kurang ? fmtNum(s.kurang) : '',
+        s.lebih ? fmtNum(s.lebih) : '',
       ])
 
       tableData.push([
-        'TOTAL', '', '', '',
-        totalKebutuhan,
-        totalPNS,
-        totalPPPK,
-        totalASN,
-        totalKurang || '',
-        totalLebih || '',
+        { content: 'TOTAL KESELURUHAN', colSpan: 4, styles: { halign: 'center', fontStyle: 'bold' } } as any,
+        fmtNum(totalKebutuhan),
+        fmtNum(totalPNS),
+        fmtNum(totalPPPK),
+        fmtNum(totalASN),
+        totalKurang > 0 ? fmtNum(totalKurang) : '',
+        totalLebih > 0 ? fmtNum(totalLebih) : '',
       ])
 
+      // Total printable width: 297 - 28 = 269mm
       autoTable(doc, {
         startY: 48,
+        margin: { left: 14, right: 14, bottom: 16 },
         head: [
-          ['No', 'Nama Sekolah', 'Jenis', 'Kabupaten/Kota', 'Kebutuhan Guru', 'PNS', 'PPPK', 'Total ASN', 'Kurang', 'Lebih'],
+          [
+            { content: 'No', rowSpan: 2 },
+            { content: 'Nama Sekolah', rowSpan: 2 },
+            { content: 'Jenis', rowSpan: 2 },
+            { content: 'Kabupaten/Kota', rowSpan: 2 },
+            { content: 'Kebutuhan\nGuru', rowSpan: 2 },
+            { content: 'Bezeting ASN', colSpan: 2 },
+            { content: 'Total ASN', rowSpan: 2 },
+            { content: 'Kebutuhan', colSpan: 2 },
+          ],
+          ['PNS', 'PPPK', 'Kurang', 'Lebih'],
         ],
         body: tableData,
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: [200, 200, 200], textColor: 0, fontStyle: 'bold', halign: 'center' },
-        columnStyles: {
-          0: { halign: 'center', cellWidth: 8 },
-          1: { cellWidth: 55 },
-          2: { halign: 'center', cellWidth: 12 },
-          3: { cellWidth: 35 },
-          4: { halign: 'center', cellWidth: 20 },
-          5: { halign: 'center', cellWidth: 14 },
-          6: { halign: 'center', cellWidth: 14 },
-          7: { halign: 'center', cellWidth: 18 },
-          8: { halign: 'center', cellWidth: 14 },
-          9: { halign: 'center', cellWidth: 14 },
+        theme: 'grid',
+        styles: {
+          fontSize: 8,
+          cellPadding: 2,
+          valign: 'middle',
+          lineColor: [180, 190, 205],
+          lineWidth: 0.2,
+          overflow: 'linebreak',
         },
-        didParseCell: (data: CellHookData) => {
-          if (data.row.index === tableData.length - 1) {
-            data.cell.styles.fillColor = [220, 220, 220]
-            data.cell.styles.fontStyle = 'bold'
+        headStyles: {
+          fillColor: [31, 56, 100],
+          textColor: 255,
+          fontStyle: 'bold',
+          halign: 'center',
+          valign: 'middle',
+          lineColor: [255, 255, 255],
+        },
+        alternateRowStyles: {
+          fillColor: [245, 247, 250],
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 10 },
+          1: { halign: 'left',   cellWidth: 74 },
+          2: { halign: 'center', cellWidth: 15 },
+          3: { halign: 'left',   cellWidth: 46 },
+          4: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
+          5: { halign: 'center', cellWidth: 19 },
+          6: { halign: 'center', cellWidth: 19 },
+          7: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
+          8: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [204, 0, 0] },
+          9: { halign: 'center', cellWidth: 21, fontStyle: 'bold', textColor: [30, 126, 52] },
+        },
+        didParseCell: (hookData: CellHookData) => {
+          if (hookData.section === 'body' && hookData.row.index === tableData.length - 1) {
+            hookData.cell.styles.fillColor = [214, 228, 240]
+            hookData.cell.styles.fontStyle = 'bold'
+            if (hookData.column.index !== 8 && hookData.column.index !== 9) {
+              hookData.cell.styles.textColor = [31, 56, 100]
+            }
           }
         },
       })
 
-      const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY || 180
-      doc.setFontSize(9)
-      doc.text('Keterangan:', 14, finalY + 10)
-      doc.text('• Kurang: Kebutuhan > Total ASN (PNS+PPPK)', 14, finalY + 15)
-      doc.text('• Lebih: Total ASN (PNS+PPPK) > Kebutuhan', 14, finalY + 20)
+      let finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY || 150
+      // Pastikan area Keterangan + TTD tidak terpotong di bawah halaman
+      if (finalY + 50 > pageH - 10) {
+        doc.addPage()
+        finalY = 20
+      }
 
-      doc.text('Kupang, ' + tanggal, 230, finalY + 10)
+      doc.setTextColor(50, 50, 50)
+      doc.setFontSize(8.5)
       doc.setFont('helvetica', 'bold')
-      doc.text('Kepala Biro Organisasi', 230, finalY + 15)
+      doc.text('Keterangan:', 14, finalY + 10)
       doc.setFont('helvetica', 'normal')
-      doc.text('Provinsi Nusa Tenggara Timur', 230, finalY + 20)
-      doc.text('........................................', 230, finalY + 40)
-      doc.text('NIP. ...................................', 230, finalY + 45)
+      doc.text('• Guru Mapel: (Jam Wajib Mengajar × Jumlah Rombel) / 24', 14, finalY + 15)
+      doc.text('• Guru BK: Jumlah Peserta Didik / 150', 14, finalY + 19.5)
+      doc.text('• Selisih = Kebutuhan − Tersedia (Positif = Kekurangan, Negatif = Kelebihan)', 14, finalY + 24)
 
-      doc.save(`Laporan_ANJAB_ABK_${new Date().getFullYear()}.pdf`)
+      const ttdX = pageW - 60
+      doc.setFontSize(8.5)
+      doc.text(`Kupang, ${tanggal}`, ttdX, finalY + 10, { align: 'center' })
+      doc.setFont('helvetica', 'bold')
+      doc.text('Kepala Biro Organisasi', ttdX, finalY + 15, { align: 'center' })
+      doc.setFont('helvetica', 'normal')
+      doc.text('Provinsi Nusa Tenggara Timur', ttdX, finalY + 19.5, { align: 'center' })
+      doc.text('........................................', ttdX, finalY + 38, { align: 'center' })
+      doc.text('NIP. ...................................', ttdX, finalY + 42.5, { align: 'center' })
+
+      const slug = filters?.wilayahLabel
+        ? filters.wilayahLabel.replace(/[^a-zA-Z0-9]+/g, '_')
+        : 'NTT'
+      doc.save(`Laporan_ANJAB_ABK_${slug}_${new Date().getFullYear()}.pdf`)
     } catch (e) {
       console.error(e)
       alert('Gagal export PDF')
@@ -204,6 +290,7 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
 
   // ============================================================
   // EXPORT WORD — versi kop surat resmi (logo + warna navy)
+  // Dipertahankan dan diselaraskan dengan filter aktif
   // ============================================================
   async function exportWord() {
     setLoading('word')
@@ -219,7 +306,6 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
         (fileSaverModule as any).default?.saveAs ||
         (fileSaverModule as any).default
 
-      // Ambil logo dari /public/logo-ntt.png untuk disisipkan ke kop surat
       let logoBuffer: ArrayBuffer | null = null
       try {
         const logoResp = await fetch('/logo-ntt.png')
@@ -281,11 +367,11 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
         hdrCell('Bezeting ASN', colW[5] + colW[6], undefined, 2),
         hdrCell('Total ASN', colW[7], 2),
         hdrCell('Kebutuhan', colW[8] + colW[9], undefined, 2),
-      ]})
+      ] })
       const headerRow2 = new TableRow({ tableHeader: true, children: [
         hdrCell('PNS', colW[5]), hdrCell('PPPK', colW[6]),
         hdrCell('Kurang', colW[8]), hdrCell('Lebih', colW[9]),
-      ]})
+      ] })
 
       const dataRows = data.map((s, i) => {
         const bg = i % 2 === 0 ? 'FFFFFF' : 'EEF2F8'
@@ -300,7 +386,7 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
           cell(s.totalASN,       colW[7], { bold: true, fill: bg }),
           cell(s.kurang ?? '',   colW[8], { bold: !!s.kurang, color: s.kurang ? 'CC0000' : '1A1A1A', fill: bg }),
           cell(s.lebih ?? '',    colW[9], { bold: !!s.lebih,  color: s.lebih  ? '1E7E34' : '1A1A1A', fill: bg }),
-        ]})
+        ] })
       })
 
       const totalRow = new TableRow({ children: [
@@ -321,7 +407,7 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
         cell(totalASN,       colW[7], { bold: true, fill: NAVY_L, color: NAVY }),
         cell(totalKurang || '', colW[8], { bold: true, fill: NAVY_L, color: 'CC0000' }),
         cell(totalLebih  || '', colW[9], { bold: true, fill: NAVY_L, color: '1E7E34' }),
-      ]})
+      ] })
 
       const table = new Table({
         width: { size: colW.reduce((a, b) => a + b, 0), type: WidthType.DXA },
@@ -336,7 +422,7 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
           properties: { page: {
             size: { width: 11906, height: 16838, orientation: PageOrientation.LANDSCAPE },
             margin: { top: 850, right: 850, bottom: 850, left: 850 },
-          }},
+          } },
           children: [
             ...(logoBuffer ? [new Paragraph({
               alignment: AlignmentType.CENTER,
@@ -367,24 +453,26 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
                 size: 22, bold: true, underline: {},
               })] }),
             new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 40 },
-              children: [new TextRun({ text: 'Guru SMA / SMK / SLB Provinsi Nusa Tenggara Timur', size: 20, bold: true })] }),
+              children: [new TextRun({ text: subTitle, size: 20, bold: true })] }),
             new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 },
-              children: [new TextRun({ text: `Tahun Pelajaran 2024/2025 | Dicetak: ${tanggal}`, size: 18, italics: true, color: '888888' })] }),
+              children: [new TextRun({ text: metaLine, size: 18, italics: true, color: '888888' })] }),
 
             table,
 
             new Paragraph({ spacing: { before: 240, after: 60 },
               children: [new TextRun({ text: 'Keterangan:', size: 16, bold: true })] }),
             new Paragraph({ spacing: { after: 0 },
-              children: [new TextRun({ text: '• Kurang: Kebutuhan > Total ASN (PNS+PPPK)', size: 16, color: '595959' })] }),
+              children: [new TextRun({ text: '• Guru Mapel: (Jam Wajib Mengajar × Jumlah Rombel) / 24', size: 16, color: '595959' })] }),
             new Paragraph({ spacing: { after: 0 },
-              children: [new TextRun({ text: '• Lebih: Total ASN (PNS+PPPK) > Kebutuhan', size: 16, color: '595959' })] }),
+              children: [new TextRun({ text: '• Guru BK: Jumlah Peserta Didik / 150', size: 16, color: '595959' })] }),
+            new Paragraph({ spacing: { after: 0 },
+              children: [new TextRun({ text: '• Selisih = Kebutuhan − Tersedia (Positif = Kekurangan, Negatif = Kelebihan)', size: 16, color: '595959' })] }),
 
             new Paragraph({ spacing: { before: 400 } }),
             new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 0 },
-              children: [new TextRun({ text: 'Kepala Biro Organisasi', size: 18 })] }),
-            new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 0 },
               children: [new TextRun({ text: `Kupang, ${tanggal}`, size: 18 })] }),
+            new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 0 },
+              children: [new TextRun({ text: 'Kepala Biro Organisasi', size: 18, bold: true })] }),
             new Paragraph({ spacing: { after: 0 }, children: [new TextRun('')] }),
             new Paragraph({ spacing: { after: 0 }, children: [new TextRun('')] }),
             new Paragraph({ spacing: { after: 0 }, children: [new TextRun('')] }),
@@ -397,7 +485,10 @@ export default function ExportButtons({ data, totalKebutuhan, totalPNS, totalPPP
       })
 
       const buffer = await Packer.toBlob(doc)
-      saveAs(buffer, `Laporan_ANJAB_ABK_${tahun}.docx`)
+      const slug = filters?.wilayahLabel
+        ? filters.wilayahLabel.replace(/[^a-zA-Z0-9]+/g, '_')
+        : 'NTT'
+      saveAs(buffer, `Laporan_ANJAB_ABK_${slug}_${tahun}.docx`)
     } catch (e) {
       console.error(e)
       alert('Gagal export Word')

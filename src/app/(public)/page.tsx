@@ -378,8 +378,8 @@ function StatsBarChart({ stats }: { stats: Stats }) {
   const chartData = [
     { name: 'Kebutuhan Guru', value: stats.totalKebutuhan, color: '#F4C430' },
     { name: 'Total ASN',      value: stats.totalASN,       color: '#6EA8E8' },
-    { name: 'Kekurangan',     value: stats.selisih < 0 ? Math.abs(stats.selisih) : 0, color: '#E0776F' },
-    { name: 'Kelebihan',      value: stats.selisih > 0 ? stats.selisih : 0,           color: '#4FB87F' },
+    { name: 'Kekurangan',     value: stats.selisih > 0 ? stats.selisih : 0,           color: '#E0776F' },
+    { name: 'Kelebihan',      value: stats.selisih < 0 ? Math.abs(stats.selisih) : 0, color: '#4FB87F' },
     { name: 'PNS Aktif',      value: stats.totalPNS,       color: '#6EA8E8' },
     { name: 'PPPK Aktif',     value: stats.totalPPPK,      color: '#4FB87F' },
     { name: 'Sekolah',        value: stats.totalSekolah,   color: '#F4C430' },
@@ -548,8 +548,8 @@ export default function HomePage() {
                         </td>
                       </tr>
                     ) : stats.rekapWilayah.map((w, i) => {
-                      const kurang = w.selisih < 0 ? Math.abs(w.selisih) : 0
-                      const lebih  = w.selisih > 0 ? w.selisih : 0
+                      const kurang = w.selisih > 0 ? w.selisih : 0
+                      const lebih  = w.selisih < 0 ? Math.abs(w.selisih) : 0
                       return (
                         <tr key={i}
                           style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', transition: 'background 0.15s' }}
@@ -580,8 +580,8 @@ export default function HomePage() {
                       <td className="figure-mono" style={{ padding: '14px 16px', textAlign: 'center', color: 'var(--paper)', fontWeight: 600 }}>{stats.totalSekolah}</td>
                       <td className="figure-mono" style={{ padding: '14px 16px', textAlign: 'center', color: 'var(--brass-light)', fontWeight: 700, fontSize: 14 }}>{stats.totalKebutuhan.toLocaleString('id-ID')}</td>
                       <td className="figure-mono" style={{ padding: '14px 16px', textAlign: 'center', color: 'var(--paper)', fontWeight: 600 }}>{stats.totalASN.toLocaleString('id-ID')}</td>
-                      <td className="figure-mono" style={{ padding: '14px 16px', textAlign: 'center', color: '#F3B3AD', fontWeight: 700 }}>{stats.selisih < 0 ? Math.abs(stats.selisih).toLocaleString('id-ID') : '—'}</td>
-                      <td className="figure-mono" style={{ padding: '14px 16px', textAlign: 'center', color: '#A8E3C1', fontWeight: 700 }}>{stats.selisih > 0 ? stats.selisih.toLocaleString('id-ID') : '—'}</td>
+                      <td className="figure-mono" style={{ padding: '14px 16px', textAlign: 'center', color: '#F3B3AD', fontWeight: 700 }}>{stats.selisih > 0 ? stats.selisih.toLocaleString('id-ID') : '—'}</td>
+                      <td className="figure-mono" style={{ padding: '14px 16px', textAlign: 'center', color: '#A8E3C1', fontWeight: 700 }}>{stats.selisih < 0 ? Math.abs(stats.selisih).toLocaleString('id-ID') : '—'}</td>
                     </tr>
                   </tfoot>
                 </table>

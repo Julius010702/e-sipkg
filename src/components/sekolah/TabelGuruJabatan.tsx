@@ -30,11 +30,11 @@ export default function TabelGuruJabatan({ data, onEdit, onDelete, readonly = fa
     )
   }
 
-  const totalKebutuhan = data.reduce((s, g) => s + Math.round(g.kebutuhanGuru), 0)
+  const totalKebutuhan = data.reduce((s, g) => s + Math.ceil(g.kebutuhanGuru), 0)
   const totalPNS       = data.reduce((s, g) => s + g.jumlahGuruPNS, 0)
   const totalPPPK      = data.reduce((s, g) => s + g.jumlahGuruPPPK, 0)
   const totalASN       = totalPNS + totalPPPK
-  const totalSelisih   = totalASN - totalKebutuhan
+  const totalSelisih   = totalKebutuhan - totalASN
 
   return (
     <div className="overflow-x-auto">
@@ -51,8 +51,8 @@ export default function TabelGuruJabatan({ data, onEdit, onDelete, readonly = fa
         <tbody className="divide-y divide-gray-100">
           {data.map(g => {
             const asn     = g.jumlahGuruPNS + g.jumlahGuruPPPK
-            const keb     = Math.round(g.kebutuhanGuru)
-            const selisih = asn - keb
+            const keb     = Math.ceil(g.kebutuhanGuru)
+            const selisih = keb - asn
             return (
               <tr key={g.id} className="hover:bg-gray-50 transition-colors">
                 <td className="px-4 py-3">
@@ -64,10 +64,10 @@ export default function TabelGuruJabatan({ data, onEdit, onDelete, readonly = fa
                 <td className="px-4 py-3 text-center font-semibold">{asn}</td>
                 <td className="px-4 py-3 text-center">{keb}</td>
                 <td className="px-4 py-3 text-center font-bold text-red-600">
-                  {selisih < 0 ? Math.abs(selisih) : ''}
+                  {selisih > 0 ? selisih : ''}
                 </td>
                 <td className="px-4 py-3 text-center font-bold text-green-600">
-                  {selisih > 0 ? selisih : ''}
+                  {selisih < 0 ? Math.abs(selisih) : ''}
                 </td>
                 {!readonly && (
                   <td className="px-4 py-3">
@@ -93,10 +93,10 @@ export default function TabelGuruJabatan({ data, onEdit, onDelete, readonly = fa
             <td className="px-4 py-3 text-center">{totalASN}</td>
             <td className="px-4 py-3 text-center">{totalKebutuhan}</td>
             <td className="px-4 py-3 text-center text-red-600">
-              {totalSelisih < 0 ? Math.abs(totalSelisih) : ''}
+              {totalSelisih > 0 ? totalSelisih : ''}
             </td>
             <td className="px-4 py-3 text-center text-green-600">
-              {totalSelisih > 0 ? totalSelisih : ''}
+              {totalSelisih < 0 ? Math.abs(totalSelisih) : ''}
             </td>
             {!readonly && <td />}
           </tr>

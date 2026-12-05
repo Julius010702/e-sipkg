@@ -4,40 +4,83 @@ import { prisma } from '@/lib/prisma'
 import { signToken } from '@/lib/auth'
 import { apiError, apiResponse } from '@/lib/utils'
 import { cookies } from 'next/headers'
-import { checkRateLimit, recordFailedAttempt, clearAttempts } from '@/lib/rateLimit'
+import {
+  checkRateLimit,
+  recordFailedAttempt,
+  clearAttempts,
+  extractClientIp,
+} from '@/lib/rateLimit'
+import { verifyCaptchaChallenge } from '@/lib/captcha'
 import { ROLE_COOKIE } from '@/lib/session-cookie'
 import { logActivity } from '@/lib/activity-log'
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
-    const { nip, password } = body as { nip?: string; password?: string }
+    const { nip, password, captchaToken, captchaAnswer } = body as {
+      nip?: string
+      password?: string
+      captchaToken?: string
+      captchaAnswer?: string | number
+    }
 
     if (!nip?.trim())      return apiError('NIP wajib diisi')
     if (!password?.trim()) return apiError('Password wajib diisi')
 
-    // Kunci pembatas HANYA berdasarkan NIP. Jangan pakai header X-Forwarded-For:
-    // header itu bisa dipalsukan penyerang sehingga pembatas bisa dilewati.
-    const rateLimitKey = nip.trim()
+    const cleanNip = nip.trim()
+    const clientIp = extractClientIp(req.headers)
+    const nipKey   = `nip:${cleanNip}`
+    const ipKey    = `ip:${clientIp}`
 
-    const limit = checkRateLimit(rateLimitKey)
-    if (!limit.allowed) {
-      return apiError(`Terlalu banyak percobaan gagal. Coba lagi dalam ${Math.ceil((limit.retryAfterSeconds ?? 0) / 60)} menit.`, 429)
+    // Rate limit ganda: per-NIP (5x gagal) dan per-IP (15x gagal) secara independen
+    const nipLimit = checkRateLimit(nipKey)
+    if (!nipLimit.allowed) {
+      return apiError(
+        `Terlalu banyak percobaan gagal untuk NIP ini. Coba lagi dalam ${Math.ceil((nipLimit.retryAfterSeconds ?? 0) / 60)} menit.`,
+        429
+      )
+    }
+    if (clientIp !== 'unknown') {
+      const ipLimit = checkRateLimit(ipKey)
+      if (!ipLimit.allowed) {
+        return apiError(
+          `Terlalu banyak percobaan login dari jaringan ini. Coba lagi dalam ${Math.ceil((ipLimit.retryAfterSeconds ?? 0) / 60)} menit.`,
+          429
+        )
+      }
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const user = await (prisma.user as any).findUnique({
-      where: { nip: nip.trim() },
-      include: { sekolah: true },
+    // Validasi CAPTCHA di server (signed token + single-use nonce + expiry)
+    const captchaCheck = verifyCaptchaChallenge(captchaToken, captchaAnswer)
+    if (!captchaCheck.valid) {
+      recordFailedAttempt(nipKey, 5)
+      if (clientIp !== 'unknown') recordFailedAttempt(ipKey, 15)
+      return apiError(captchaCheck.reason || 'Verifikasi captcha gagal', 400)
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { nip: cleanNip },
+      select: {
+        id:        true,
+        nip:       true,
+        nama:      true,
+        password:  true,
+        role:      true,
+        isAktif:   true,
+        sekolahId: true,
+        wilayahId: true,
+      },
     })
     if (!user) {
-      recordFailedAttempt(rateLimitKey)
+      recordFailedAttempt(nipKey, 5)
+      if (clientIp !== 'unknown') recordFailedAttempt(ipKey, 15)
       return apiError('NIP atau password salah', 401)
     }
 
     const valid = await bcrypt.compare(password, user.password)
     if (!valid) {
-      recordFailedAttempt(rateLimitKey)
+      recordFailedAttempt(nipKey, 5)
+      if (clientIp !== 'unknown') recordFailedAttempt(ipKey, 15)
       return apiError('NIP atau password salah', 401)
     }
 
@@ -45,7 +88,9 @@ export async function POST(req: NextRequest) {
       return apiError('Akun Anda dinonaktifkan. Hubungi Administrator.', 403)
     }
 
-    clearAttempts(rateLimitKey)
+    clearAttempts(nipKey)
+    if (clientIp !== 'unknown') clearAttempts(ipKey)
+
     await logActivity(user.id, user.nama, 'Login ke sistem', user.sekolahId || undefined)
 
     const token = await signToken({
@@ -58,9 +103,6 @@ export async function POST(req: NextRequest) {
     })
 
     const cookieStore = cookies()
-    // Cookie per peran (token_admin / token_biro / token_wilayah / token_sekolah)
-    // — supaya login sebagai peran ini TIDAK menimpa sesi peran lain yang
-    // mungkin sedang aktif di browser yang sama.
     cookieStore.set(ROLE_COOKIE[user.role as keyof typeof ROLE_COOKIE], token, {
       httpOnly: true,
       secure:   process.env.NODE_ENV === 'production',
@@ -78,7 +120,7 @@ export async function POST(req: NextRequest) {
       wilayahId: user.wilayahId,
     })
   } catch (e) {
-    console.error(e)
+    console.error('[POST /api/auth/login] Unexpected error:', e instanceof Error ? e.message : 'unknown')
     return apiError('Server error', 500)
   }
 }
